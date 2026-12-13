@@ -11,7 +11,7 @@ using System.Threading;
 using System.Collections.Generic;
 using Microsoft.Win32;
 using Forms=System.Windows.Forms;
-[assembly:System.Reflection.AssemblyVersion("3.0.0.1")]
+[assembly:System.Reflection.AssemblyVersion("3.0.0.0")]
 partial class Router {
  Window w;Forms.NotifyIcon tray;bool quitting,testing,options;string notice;
  T Get<T>(string n) where T:class{return (T)w.FindName(n);}
@@ -30,7 +30,16 @@ partial class Router {
  var frame=Get<FrameworkElement>("frame");frame.MaxHeight=Math.Max(320,SystemParameters.WorkArea.Height-64);frame.MaxWidth=SystemParameters.WorkArea.Width-20;
  if(!test){
  Directory.CreateDirectory(data);
- if(File.Exists(pref))p=Read(pref);
+ if(File.Exists(pref)){
+   try{p=Read(pref);}
+   catch(Exception ex){
+    string backup=pref+"."+Guid.NewGuid().ToString("N")+".bak";
+    File.Copy(pref,backup);
+    p.selected.Clear();
+    notice="原配置无法读取，已备份。请重新选择应用或导入配置。";
+    MessageBox.Show(notice+"\n"+backup+"\n"+ex.Message,"AI 分流助手");
+   }
+  }
  tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(self),Text="AI 分流助手",Visible=true,ContextMenuStrip=new Forms.ContextMenuStrip()};
  tray.ContextMenuStrip.Items.Add("打开助手",null,delegate{Show();});
  tray.ContextMenuStrip.Items.Add("停止分流",null,delegate{if(child!=null)Safe(Stop);});
@@ -51,16 +60,25 @@ partial class Router {
  catch(Exception ex){boot.IsChecked=boot.IsChecked!=true;Alert(ex.Message);}};
  var hide=Get<CheckBox>("hide");hide.IsChecked=p.tray;
  hide.Click+=delegate{p.tray=hide.IsChecked==true;Safe(Save);Paint();};
- Click("settings",()=>{options=!options;Paint();});
+ Box("port").TextChanged+=delegate{Paint();};
+ Click("settings",()=>{
+  if(options&&DirtyPort()){
+   if(MessageBox.Show(w,"端口尚未保存。放弃修改并返回吗？","AI 分流助手",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+   Box("port").Text=p.port.ToString();
+  }
+  options=!options;Paint();
+ });
  Click("refresh",()=>{notice=null;Check();});
  Click("action",ActionClick);
  Click("scan",()=>{Scan();notice="扫描完成，找到 "+apps.Count(x=>x.Found)+" 个可用应用。";Render();});
- Click("apply",()=>{int port;if(!int.TryParse(Box("port").Text,out port)||port<1||port>65535)throw new Exception("端口范围为 1 至 65535。");p.port=port;Save();notice=null;Check();});
+ Click("apply",()=>{int port;if(!int.TryParse(Box("port").Text,out port)||port<1||port>65535)throw new Exception("端口范围为 1 至 65535。");var old=p.port;
+ try{p.port=port;Save();}catch{p.port=old;throw;}
+ Box("port").Text=p.port.ToString();notice=null;Check();});
  Click("import",Import);Click("export",Export);Click("process",Pick);
  Click("add",()=>{var d=new OpenFileDialog{Filter="程序或快捷方式|*.exe;*.lnk",Multiselect=true,DereferenceLinks=false};if(d.ShowDialog(w)==true)AddFiles(d.FileNames);});
  w.AllowDrop=true;
- w.PreviewDragOver+=delegate(object o,DragEventArgs e){e.Effects=child==null&&!busy&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
- w.PreviewDrop+=delegate(object o,DragEventArgs e){if(child==null&&!busy&&e.Data.GetDataPresent(DataFormats.FileDrop))Safe(()=>AddFiles((string[])e.Data.GetData(DataFormats.FileDrop)));e.Handled=true;};
+ w.PreviewDragOver+=delegate(object o,DragEventArgs e){e.Effects=child==null&&!busy&&!DirtyPort()&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
+ w.PreviewDrop+=delegate(object o,DragEventArgs e){if(child==null&&!busy&&!DirtyPort()&&e.Data.GetDataPresent(DataFormats.FileDrop))Safe(()=>AddFiles((string[])e.Data.GetData(DataFormats.FileDrop)));e.Handled=true;};
  Box("query").TextChanged+=delegate{Render();};
  Get<ComboBox>("category").SelectionChanged+=delegate{Render();};
  Render();
@@ -70,9 +88,13 @@ partial class Router {
  timer.Tick+=delegate{
  if(child!=null&&child.HasExited){notice="引擎已退出（"+child.ExitCode+"）。请检查驱动、权限和引擎日志。";Stop();}
  if(driver!=Driver()&&!busy&&!checking)Check();
- if(++ticks%30==0&&!busy&&!checking&&w.IsVisible)Check();
- if(ticks==3)Paint();
+ if(++ticks%30==0&&!busy&&!checking&&w.IsVisible&&!Box("port").IsKeyboardFocused&&!DirtyPort())Check();
+ if(ticks==5)Paint();
  };timer.Start();w.Closed+=delegate{timer.Stop();};
+ }
+ bool DirtyPort(){
+ int value;
+ return !int.TryParse(Box("port").Text,out value)||value!=p.port;
  }
  void Paint(){
  bool running=child!=null, edit=!busy&&!running;
@@ -81,20 +103,22 @@ partial class Router {
  Get<StackPanel>("main").Visibility=options?Visibility.Collapsed:Visibility.Visible;
  Get<StackPanel>("options").Visibility=options?Visibility.Visible:Visibility.Collapsed;
  B("settings").Content=options?"返回":"设置";
- Get<StackPanel>("adds").IsEnabled=edit;
  B("import").IsEnabled=B("apply").IsEnabled=Box("port").IsEnabled=edit&&!checking;
  L("sys").Text="Windows 系统代理"+(Convert.ToInt32(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings","ProxyEnable",0))==1?"已开启":"已关闭")+"。助手保留现有系统代理与 DNS 设置。";
  L("endpoint").Text="SOCKS5   127.0.0.1:"+p.port;
  L("driver").Text=driver?"驱动已注册":"缺少驱动";L("driver").Foreground=Ink(driver?"#087960":"#B15808");
  L("health").Text=checking?"检测中":online?"握手成功":"未连接";L("health").Foreground=Ink(checking?"#64748B":online?"#087960":"#B94231");
- B("refresh").IsEnabled=!checking&&!busy;
+ bool dirty=DirtyPort()&&!running;
+ B("refresh").IsEnabled=!checking&&!busy&&!dirty;
+ B("export").IsEnabled=!dirty;
+ Get<StackPanel>("adds").IsEnabled=edit&&!dirty;
  Get<Border>("badge").Background=Ink(running?"#DCF6ED":"#E4EAF3");
  L("state").Foreground=Get<System.Windows.Shapes.Ellipse>("lamp").Fill=Ink(running?"#087960":"#526480");
- L("state").Text=running?(ticks<3?"正在启动":"引擎运行中"):"未启动";
- var action=B("action");action.IsEnabled=!busy&&(running||(!checking&&(!driver||!online||n>0)));
+ L("state").Text=running?(ticks<5?"正在启动":"引擎运行中"):"未启动";
+ var action=B("action");action.IsEnabled=!dirty&&!busy&&(running||(!checking&&(!driver||!online||n>0)));
  action.Background=Ink(running?"#B53D48":"#2D61DF");
- action.Content=busy?"正在准备组件…":running?"停止分流":!driver?"安装网络驱动":checking?"正在检测…":!online?"重新检测代理":n==0?"请选择应用":"启动分流";
- L("hint").Text=busy?"正在检查官方组件，首次使用可能需要下载。":notice??(!driver?"首次使用需安装 Windows Packet Filter，安装时可能短暂断网。":!online?"请启动本地 SOCKS5 代理，或在设置中修改端口。":running?"请在应用内确认联网结果。修改列表前请先停止分流。":"请关闭全局 TUN。首次启动会检查 ProxiFyre 组件，必要时从 GitHub 下载。");
+ action.Content=dirty?"请先保存端口":busy?"正在准备组件…":running?"停止分流":!driver?"安装网络驱动":checking?"正在检测…":!online?"重新检测代理":n==0?"请选择应用":"启动分流";
+ L("hint").Text=dirty?"请点击「保存并检测」应用新端口。":busy?"正在检查官方组件，首次使用可能需要下载。":notice??(!driver?"首次使用需安装 Windows Packet Filter，安装时可能短暂断网。":!online?"请启动本地 SOCKS5 代理，或在设置中修改端口。":running?"请在应用内确认联网结果。修改列表前请先停止分流。":"请关闭全局 TUN。首次启动会检查 ProxiFyre 组件，必要时从 GitHub 下载。");
  L("foot").Text=p.tray?"关闭窗口后留在托盘，右键托盘图标可退出":"关闭窗口时停止分流并退出";
  if(tray!=null)tray.Text="AI 分流助手 · "+L("state").Text;
  }
@@ -114,7 +138,7 @@ partial class Router {
  var row=new DockPanel();
  if(e.group==4){
  var del=new Button{Content="移除",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0),FontSize=12,IsEnabled=child==null&&!busy};
- del.Click+=delegate{p.custom.Remove(e.id);p.selected.Remove(e.id);apps.Remove(e);Safe(Save);Render();};
+ del.Click+=delegate{p.custom.Remove(e.id);p.selected.RemoveAll(id=>id==e.id);apps.Remove(e);Safe(Save);Render();};
  DockPanel.SetDock(del,Dock.Right);row.Children.Add(del);}
  var content=new StackPanel{Orientation=Orientation.Horizontal};
  var icon=e.Found?Icon(e.files[0]):null;

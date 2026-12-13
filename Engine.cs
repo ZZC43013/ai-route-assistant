@@ -27,10 +27,12 @@ partial class Router {
  string expected=install?"9C388C0B7F189F7FA98720BAE2CAECF7D64F30910838B80B438ECF8956B8502C":"52A1EA31F771CC8ACA89D736410B49024ADF97F4E82E22EE0096E8AF5E688944";
  if(!File.Exists(file)){
  string url="https://github.com/wiresock/"+(install?"ndisapi/releases/download/v3.6.2/":"proxifyre/releases/download/v2.10.0/")+name;
- string tmp=file+".part";
+ string tmp=file+"."+Guid.NewGuid().ToString("N")+".part";
+ try{
  using(var web=new WebClient()){web.Headers[HttpRequestHeader.UserAgent]="AIRoute/3.0";web.DownloadFile(url,tmp);}
  if(Hash(tmp)!=expected)throw new Exception("下载校验失败，请检查网络。");
- File.Move(tmp,file);}
+ File.Move(tmp,file);
+ }finally{if(File.Exists(tmp))File.Delete(tmp);}}
  if(Hash(file)!=expected)throw new Exception("依赖包校验失败，请移走后重试 "+file);
  if(!install){
  Directory.CreateDirectory(dir);
@@ -48,6 +50,7 @@ partial class Router {
  async void ActionClick(){
  if(busy||(checking&&child==null))return;
  if(child!=null){Safe(Stop);return;}
+ if(DirtyPort())return;
  if(driver&&!online){Check();return;}
  busy=true;Render();
  try{
@@ -58,11 +61,16 @@ partial class Router {
  string file=await Task.Run(()=>Prepare(setup));
  if(setup){Process.Start(new ProcessStartInfo(file){UseShellExecute=true});return;}
  if(!await Task.Run(()=>Probe(p.port))){online=false;throw new Exception("代理已断开，请重新检测。");}
- File.WriteAllText(Path.Combine(dir,"app-config.json"),cfg);
- child=Process.Start(new ProcessStartInfo(exe,"--allow-not-admin"){WorkingDirectory=dir,UseShellExecute=true,WindowStyle=ProcessWindowStyle.Hidden});
+ Launch(cfg);
  ticks=0;notice=null;
  }catch(Exception ex){Alert(ex.Message);}
  finally{busy=false;Render();}
+ }
+ void Launch(string cfg){
+ if(Process.GetProcessesByName("ProxiFyre").Length>0)throw new Exception("已有分流引擎运行。");
+ File.WriteAllText(Path.Combine(dir,"app-config.json"),cfg);
+ child=Process.Start(new ProcessStartInfo(exe,"--allow-not-admin"){WorkingDirectory=dir,UseShellExecute=true,WindowStyle=ProcessWindowStyle.Hidden});
+ if(child==null)throw new Exception("无法启动 ProxiFyre。");
  }
  [DllImport("kernel32.dll")]static extern bool AttachConsole(uint id);
  [DllImport("kernel32.dll")]static extern bool FreeConsole();
@@ -70,7 +78,7 @@ partial class Router {
  [DllImport("kernel32.dll")]static extern bool GenerateConsoleCtrlEvent(uint kind,uint group);
  void Stop(){
  if(child!=null&&!child.HasExited){
- if(AttachConsole((uint)child.Id)){try{SetConsoleCtrlHandler(IntPtr.Zero,true);GenerateConsoleCtrlEvent(0,0);child.WaitForExit(3000);}finally{FreeConsole();}}
+ if(AttachConsole((uint)child.Id)){try{SetConsoleCtrlHandler(IntPtr.Zero,true);GenerateConsoleCtrlEvent(0,0);child.WaitForExit(6000);}finally{FreeConsole();}}
  if(!child.HasExited)throw new Exception("引擎仍在运行，请重试或手动关闭本助手启动的 ProxiFyre。");
  }
  if(child!=null)child.Dispose();child=null;Render();

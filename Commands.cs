@@ -17,11 +17,12 @@ partial class Router {
  return path;
  }
  void AddFiles(string[] files){
- if(busy||child!=null)return;
+ if(busy||child!=null||DirtyPort())return;
  var paths=files.Select(Resolve).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
- if(paths.Length+p.custom.Count>200)throw new Exception("自定义应用上限为 200 项。");
+ var existing=new HashSet<string>(apps.SelectMany(x=>x.files).Concat(p.custom),StringComparer.OrdinalIgnoreCase);
+ if(paths.Count(x=>!existing.Contains(x))+p.custom.Count>200)throw new Exception("自定义应用上限为 200 项。");
  foreach(var path in paths){
- var old=apps.FirstOrDefault(x=>x.files.Contains(path,StringComparer.OrdinalIgnoreCase));
+ var old=apps.FirstOrDefault(x=>String.Equals(x.id,path,StringComparison.OrdinalIgnoreCase)||x.files.Contains(path,StringComparer.OrdinalIgnoreCase));
  if(old!=null){notice="应用已在列表中："+old.title;continue;}
  p.custom.Add(path);Preset(path,Path.GetFileNameWithoutExtension(path),path,4,path);
  notice="已添加 "+Path.GetFileName(path)+"，请确认路径并打开右侧开关。";}

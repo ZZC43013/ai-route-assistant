@@ -1,12 +1,12 @@
-# AI 分流助手 · 3.0 Beta 1
+# AI 分流助手 · 3.0.0
 
 Windows x64 桌面工具。选择应用，把匹配进程的网络连接交给本机 SOCKS5 代理。助手保留 Windows 系统代理、DNS 和默认路由设置。
 
-[获取测试版](https://github.com/ZZC43013/ai-route-assistant/releases/tag/v3.0.0-beta.1) · [版本说明](CHANGELOG.md)
+[获取正式版](https://github.com/ZZC43013/ai-route-assistant/releases/latest) · [版本说明](CHANGELOG.md)
 
 ## 第一次使用
 
-1. 下载并解压 AIRoute-3.0.0-beta.1-win-x64.zip。在 PowerShell 中用 `Get-FileHash .\AIRoute-3.0.0-beta.1-win-x64.zip` 与发布页提供的 SHA256SUMS.txt 核对。程序未做代码签名。
+1. 下载并解压 AIRoute-3.0.0-win-x64.zip。在 PowerShell 中用 `Get-FileHash .\AIRoute-3.0.0-win-x64.zip` 与发布页提供的 SHA256SUMS.txt 核对。程序未做代码签名。
 2. 在 Windows 10 / 11 x64 上准备 .NET Framework 4.8、Visual C++ x64 运行库和本机 SOCKS5 代理。关闭代理客户端的全局 TUN，保持客户端运行。退出旧版助手或其他 ProxiFyre 实例。
 3. 启动 AIRoute.exe。默认连接 `127.0.0.1:7890`，可在设置中修改端口。当前支持无认证 SOCKS5。握手成功只代表代理端口可用。
 4. 如缺少 Windows Packet Filter，可点击安装并确认。驱动安装需要管理员权限，可能短暂断网或要求重启。首次安装和启动引擎时需要访问 GitHub，见下方离线说明。
@@ -35,6 +35,8 @@ Windows x64 桌面工具。选择应用，把匹配进程的网络连接交给�
 
 在 Windows x64 上用 PowerShell 执行 `.\build.ps1`，输出为 `dist\AIRoute.exe`。执行 `.\test.ps1` 可在临时目录测试窗口、规则、配置和快捷方式解析，无需启动网络引擎或安装驱动。测试会探测本机 7890 端口。
 
+发布构建可使用 `.\build.ps1 -OutputDir dist\stable`。可选的 `.\tests\route.ps1` 会用正式版程序、运行中的 ndisrd 驱动和单独的测试目录启动 ProxiFyre。它只选择一个临时测试进程，尝试连接 1.1.1.1 的 TCP 443 端口，由本机模拟 SOCKS5 代理返回标记。未选中的对照程序和停用后的程序会尝试直接建立 TCP 连接，不发送应用层数据。此测试不检查 UDP、IPv6 或特定应用的登录状态。
+
 ## 许可证
 
-AI 分流助手的原创代码与界面采用 [MIT 许可证](LICENSE)，包括 v3.0.0-beta.1 对应的项目代码。第三方组件、商标、音乐和其他媒体素材不在此许可范围内，分别遵循各自的许可条款。
+AI 分流助手的原创代码与界面采用 [MIT 许可证](LICENSE)，也涵盖此前的 Beta 项目代码。第三方组件、商标、音乐和其他媒体素材不在此许可范围内，分别遵循各自的许可条款。
