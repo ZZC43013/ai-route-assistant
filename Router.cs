@@ -90,6 +90,7 @@ partial class Router {
  Box("query").TextChanged+=delegate{Render();};
  Get<ComboBox>("category").SelectionChanged+=delegate{Render();};
  Render();
+ SetupUpdates(start);
  if(test)return;
  w.Loaded+=async delegate{
    await CheckAsync();

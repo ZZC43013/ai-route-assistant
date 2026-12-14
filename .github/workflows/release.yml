@@ -26,6 +26,9 @@ jobs:
       - name: Build, test and package
         shell: pwsh
         run: ./packaging/package.ps1
+      - name: Exercise update and rollback in a temporary directory
+        shell: pwsh
+        run: ./update-tests/check.ps1 -LaunchApp
       - uses: actions/upload-artifact@v6
         with:
           name: windows-x64

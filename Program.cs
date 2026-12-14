@@ -38,6 +38,7 @@ partial class Router {
  }
  [STAThread]static int Main(string[] args){
  try{
+ if(args.Length>0 && args[0]=="--replace")return UpdateWorker.Apply(args);
  if(args.Contains("--test")){Test();return 0;}
  if(args.Contains("--smoke")){
  var app=new Application();var r=new Router(true);r.w.Opacity=0;r.w.ShowInTaskbar=false;r.w.ShowActivated=false;
