@@ -26,11 +26,11 @@ Compress-Archive -Path "$src\*" -DestinationPath "$out\$base-OfflineBuilder.zip"
 $files=@("$base-Portable.zip","$base-Setup.exe","$base-OfflineBuilder.zip")
 $files | ForEach-Object { (Get-FileHash "$out\$_").Hash.ToLower()+"  $_" } | Set-Content "$out\SHA256SUMS.txt" -Encoding ascii
 if($Personal){
- $personal=Join-Path $pwd "dist\private-$version"
- New-Item -ItemType Directory -Force $personal|Out-Null
+ $personalDir=Join-Path $pwd "dist\private-$version"
+ New-Item -ItemType Directory -Force $personalDir|Out-Null
  & "$src\Prepare-Offline.ps1" -VcFile $VcFile
- Compress-Archive -Path "$src\*" -DestinationPath "$personal\$base-OfflineFull.zip" -Force
- (Get-FileHash "$personal\$base-OfflineFull.zip").Hash | Set-Content "$personal\SHA256.txt" -Encoding ascii
+ Compress-Archive -Path "$src\*" -DestinationPath "$personalDir\$base-OfflineFull.zip" -Force
+ (Get-FileHash "$personalDir\$base-OfflineFull.zip").Hash | Set-Content "$personalDir\SHA256.txt" -Encoding ascii
 }
 Write-Output "Output: $out"
 
