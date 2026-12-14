@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -34,7 +34,7 @@ class RouteCheck {
    if(r.ReadByte()!=5)return;
    r.ReadBytes(r.ReadByte());s.Write(new byte[]{5,0},0,2);
    var packet=r.ReadBytes(10);
-   Log("packet "+BitConverter.ToString(packet));if(BitConverter.ToString(packet)!="05-01-00-01-01-01-01-01-01-BB")return;
+   if(BitConverter.ToString(packet)!="05-01-00-01-01-01-01-01-01-BB")return;
    Interlocked.Increment(ref hits);
    var reply=new byte[]{5,0,0,1,127,0,0,1,1,1,88};s.Write(reply,0,reply.Length);
    Thread.Sleep(100);
@@ -45,8 +45,8 @@ class RouteCheck {
   try{
    var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
    Task.Run(delegate{while(true){try{Respond(listener.AcceptTcpClient());}catch(SocketException){break;}catch(IOException){}}});
-   api=Assembly.LoadFrom("AIRoute.exe").GetType("Router");
-   object router=Activator.CreateInstance(api,flags,null,new object[]{true},null);
+   api=Assembly.LoadFrom("AIRoute.dll").GetType("Router");
+   object router=Activator.CreateInstance(api,flags,null,new object[]{true,false},null);
    string folder=Path.GetFullPath("engine");
    api.GetField("dir",flags).SetValue(null,folder);
    api.GetField("exe",flags).SetValue(null,Path.Combine(folder,"ProxiFyre.exe"));
@@ -57,18 +57,30 @@ class RouteCheck {
    string app=Path.GetFullPath("selected.exe");
    list.Clear();list.Add(app);
    Call(router,"Preset",app,"isolated probe",app,4,new[]{app});
+   Directory.CreateDirectory(folder);
+   Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIRoute","v3"));
+   File.WriteAllText(Path.Combine(folder,"ready.log"),"Local Router instance started successfully");
    Call(null,"Prepare",false);
-   string config=(string)Call(router,"Config");
+   Check(!(bool)Call(null,"ReadReady"),"stale log rejected");
+   string config=(string)Call(router,"Config",true);
    Check(!config.Contains("codex.exe")&&!config.Contains("Antigravity")&&config.Contains("selected.exe"),"only test client selected");
    Call(router,"Launch",config);
    var engine=(Process)api.GetField("child",flags).GetValue(router);
    try{
-    Thread.Sleep(5000);
+    Check(SpinWait.SpinUntil(()=>(bool)Call(null,"ReadReady"),15000),"current engine ready signal");
+    var routes=(System.Collections.IDictionary)api.GetField("monitors",flags).GetValue(router);
+    object monitor=routes[app];
+    Func<bool> verified=()=>(bool)monitor.GetType().GetProperty("Confirmed",flags).GetValue(monitor);
+    Check(!verified(),"startup alone is not verified");
     Check(!engine.HasExited,"engine started");
     int result=Run(app);Log("Selected exit="+result+" SOCKS connects="+hits);
     Check(result==0&&hits==1,"selected process received SOCKS marker");
+    Check(verified(),"TCP success recorded for selected app");
+    monitor.GetType().GetMethod("ResetCheck",flags).Invoke(monitor,null);
+    Check(!verified(),"reset discards previous observation");
     Check(Run("control.exe")!=0&&hits==1,"unselected process stayed outside test proxy");
-    Check(Run(app)==0&&hits==2,"repeat connection passed");
+    Check(!verified(),"control never verified");
+    Check(Run(app)==0&&hits==2&&verified(),"repeat connection passed");
    }finally{
     try{Call(router,"Stop");}finally{
      var remaining=(Process)api.GetField("child",flags).GetValue(router);

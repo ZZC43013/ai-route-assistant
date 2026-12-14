@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -11,9 +11,11 @@ using System.Threading;
 using System.Collections.Generic;
 using Microsoft.Win32;
 using Forms=System.Windows.Forms;
-[assembly:System.Reflection.AssemblyVersion("3.0.0.0")]
+using System.Windows.Data;
 partial class Router {
- Window w;Forms.NotifyIcon tray;bool quitting,testing,options;string notice;
+ RoutingViewModel viewModel;
+ readonly Dictionary<string,AppRowViewModel> appStatus=new();
+ Window w;Forms.NotifyIcon tray;bool quitting,testing,options;int retries;string notice;
  T Get<T>(string n) where T:class{return (T)w.FindName(n);}
  TextBlock L(string n){return Get<TextBlock>(n);}
  Button B(string n){return Get<Button>(n);}
@@ -24,9 +26,14 @@ partial class Router {
  void Click(string name,Action f){B(name).Click+=delegate{Safe(f);};}
  void Show(){w.Show();w.WindowState=WindowState.Normal;w.Activate();}
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
- Router(bool test){
+ Router(bool test,bool start=false){
  testing=test;
  using(var s=typeof(Router).Assembly.GetManifestResourceStream("Main.xaml"))w=(Window)System.Windows.Markup.XamlReader.Load(s);
+ viewModel=new RoutingViewModel(()=>{
+  foreach(var route in monitors.Values)route.ResetCheck();
+  notice=null;Check();
+ });
+ w.DataContext=viewModel;
  var frame=Get<FrameworkElement>("frame");frame.MaxHeight=Math.Max(320,SystemParameters.WorkArea.Height-64);frame.MaxWidth=SystemParameters.WorkArea.Width-20;
  if(!test){
  Directory.CreateDirectory(data);
@@ -69,7 +76,8 @@ partial class Router {
   options=!options;Paint();
  });
  Click("refresh",()=>{notice=null;Check();});
- Click("action",ActionClick);
+ Click("action",()=>{retries=0;ActionClick();});
+ Click("restart",()=>{if(child!=null&&!busy&&!checking){Stop();retries=0;ActionClick();}});
  Click("scan",()=>{Scan();notice="扫描完成，找到 "+apps.Count(x=>x.Found)+" 个可用应用。";Render();});
  Click("apply",()=>{int port;if(!int.TryParse(Box("port").Text,out port)||port<1||port>65535)throw new Exception("端口范围为 1 至 65535。");var old=p.port;
  try{p.port=port;Save();}catch{p.port=old;throw;}
@@ -83,13 +91,27 @@ partial class Router {
  Get<ComboBox>("category").SelectionChanged+=delegate{Render();};
  Render();
  if(test)return;
- w.Loaded+=delegate{Check();};
+ w.Loaded+=async delegate{
+   await CheckAsync();
+   if(start&&online&&driver&&apps.Any(Chosen)&&child==null&&!busy)ActionClick();
+ };
  var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
  timer.Tick+=delegate{
  if(child!=null&&child.HasExited){notice="引擎已退出（"+child.ExitCode+"）。请检查驱动、权限和引擎日志。";Stop();}
- if(driver!=Driver()&&!busy&&!checking)Check();
- if(++ticks%30==0&&!busy&&!checking&&w.IsVisible&&!Box("port").IsKeyboardFocused&&!DirtyPort())Check();
- if(ticks==5)Paint();
+ if(child!=null&&!ready&&ticks>=15&&!busy&&!checking&&retries==0&&!ReadReady()&&online&&driver){
+   retries++;
+   Safe(()=>{Stop();ActionClick();});
+   return;
+  }
+  if(child!=null&&!ready&&ticks==18&&!busy){
+   notice="引擎未报告就绪，请检查驱动和其他网络过滤软件。";
+  }
+  if(ticks%5==0&&!busy&&!checking&&driver!=Driver())Check();
+ if(++ticks%(child==null?30:10)==0&&!busy&&!checking&&(child!=null||w.IsVisible)&&!Box("port").IsKeyboardFocused&&!DirtyPort())Check();
+ if(child!=null){
+  if(!ready)ready=ReadReady();
+  Paint();
+ }
  };timer.Start();w.Closed+=delegate{timer.Stop();};
  }
  bool DirtyPort(){
@@ -106,21 +128,29 @@ partial class Router {
  B("import").IsEnabled=B("apply").IsEnabled=Box("port").IsEnabled=edit&&!checking;
  L("sys").Text="Windows 系统代理"+(Convert.ToInt32(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings","ProxyEnable",0))==1?"已开启":"已关闭")+"。助手保留现有系统代理与 DNS 设置。";
  L("endpoint").Text="SOCKS5   127.0.0.1:"+p.port;
- L("driver").Text=driver?"驱动已注册":"缺少驱动";L("driver").Foreground=Ink(driver?"#087960":"#B15808");
+ L("driver").Text=driver?"驱动运行中":"驱动未就绪";L("driver").Foreground=Ink(driver?"#087960":"#B15808");
  L("health").Text=checking?"检测中":online?"握手成功":"未连接";L("health").Foreground=Ink(checking?"#64748B":online?"#087960":"#B94231");
  bool dirty=DirtyPort()&&!running;
+ B("restart").Visibility=running?Visibility.Visible:Visibility.Collapsed;
+ B("restart").IsEnabled=online&&!busy&&!checking&&driver;
  B("refresh").IsEnabled=!checking&&!busy&&!dirty;
  B("export").IsEnabled=!dirty;
  Get<StackPanel>("adds").IsEnabled=edit&&!dirty;
- Get<Border>("badge").Background=Ink(running?"#DCF6ED":"#E4EAF3");
- L("state").Foreground=Get<System.Windows.Shapes.Ellipse>("lamp").Fill=Ink(running?"#087960":"#526480");
- L("state").Text=running?(ticks<5?"正在启动":"引擎运行中"):"未启动";
+ viewModel.Update(running,ready,online,driver,ticks,monitors.Values);
+ foreach(var pair in appStatus){
+  if(monitors.TryGetValue(pair.Key,out var monitor)){
+   pair.Value.Update(monitor);
+  }
+ }
+ Get<Border>("badge").Background=Ink(viewModel.Healthy?"#DCF6ED":"#E4EAF3");
+ L("state").Foreground=Get<System.Windows.Shapes.Ellipse>("lamp").Fill=Ink(viewModel.Healthy?"#087960":"#526480");
+
  var action=B("action");action.IsEnabled=!dirty&&!busy&&(running||(!checking&&(!driver||!online||n>0)));
  action.Background=Ink(running?"#B53D48":"#2D61DF");
  action.Content=dirty?"请先保存端口":busy?"正在准备组件…":running?"停止分流":!driver?"安装网络驱动":checking?"正在检测…":!online?"重新检测代理":n==0?"请选择应用":"启动分流";
- L("hint").Text=dirty?"请点击「保存并检测」应用新端口。":busy?"正在检查官方组件，首次使用可能需要下载。":notice??(!driver?"首次使用需安装 Windows Packet Filter，安装时可能短暂断网。":!online?"请启动本地 SOCKS5 代理，或在设置中修改端口。":running?"请在应用内确认联网结果。修改列表前请先停止分流。":"请关闭全局 TUN。首次启动会检查 ProxiFyre 组件，必要时从 GitHub 下载。");
+ L("hint").Text=dirty?"请点击「保存并检测」应用新端口。":busy?"正在检查官方组件，首次使用可能需要下载。":notice??(!driver?"首次使用需安装 Windows Packet Filter，安装时可能短暂断网。":!online?"请启动本地 SOCKS5 代理，或在设置中修改端口。":running?"点击「重新验证」清空本轮记录，再让应用建立新连接。仅统计此后通过代理的新请求。":"请关闭全局 TUN。首次启动会检查 ProxiFyre 组件，必要时从 GitHub 下载。");
  L("foot").Text=p.tray?"关闭窗口后留在托盘，右键托盘图标可退出":"关闭窗口时停止分流并退出";
- if(tray!=null)tray.Text="AI 分流助手 · "+L("state").Text;
+ if(tray!=null)tray.Text="AI 分流助手 · "+viewModel.State;
  }
  readonly Dictionary<string,ImageSource> icons=new Dictionary<string,ImageSource>();
  ImageSource Icon(string f){
@@ -129,32 +159,22 @@ partial class Router {
  return icons[f];
  }
  void Render(){
- Paint();var list=Get<StackPanel>("rows");list.Children.Clear();
+ Paint();viewModel.Rows.Clear();appStatus.Clear();
  int cat=Get<ComboBox>("category").SelectedIndex;string q=Box("query").Text.Trim();
  L("placeholder").Visibility=q==""?Visibility.Visible:Visibility.Hidden;
  foreach(var e in apps.OrderByDescending(x=>x.Found)){
  if(cat==1&&!Chosen(e)||cat>1&&e.group!=cat||(e.title+" "+e.detail+" "+String.Join(" ",e.files)).IndexOf(q,StringComparison.OrdinalIgnoreCase)<0)continue;
- if(list.Children.Count>0)list.Children.Add(new Border{Height=1,Background=Ink("#EDF1F6"),Margin=new Thickness(16,0,16,0)});
- var row=new DockPanel();
- if(e.group==4){
- var del=new Button{Content="移除",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0),FontSize=12,IsEnabled=child==null&&!busy};
- del.Click+=delegate{p.custom.Remove(e.id);p.selected.RemoveAll(id=>id==e.id);apps.Remove(e);Safe(Save);Render();};
- DockPanel.SetDock(del,Dock.Right);row.Children.Add(del);}
- var content=new StackPanel{Orientation=Orientation.Horizontal};
- var icon=e.Found?Icon(e.files[0]):null;
- var tile=new Border{Width=32,Height=32,CornerRadius=new CornerRadius(9),Background=Ink("#EDF2FC"),Margin=new Thickness(0,0,14,0)};
- if(icon==null||e.id=="git"||e.id=="gh"||e.id=="vscode")tile.Child=new TextBlock{Text=e.id=="vscode"?"{ }":e.id=="git"?"git":e.id=="gh"?"gh":e.title.Substring(0,1).ToUpper(),FontSize=14,FontWeight=FontWeights.Bold,Foreground=Ink("#4167AA"),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
- else tile.Child=new Image{Source=icon,Width=27,Height=27};
- content.Children.Add(tile);
- var title=new StackPanel{Width=e.group==4?270:320};
- title.Children.Add(new TextBlock{Text=e.title,FontWeight=FontWeights.SemiBold,FontSize=15,TextTrimming=TextTrimming.CharacterEllipsis});
- title.Children.Add(new TextBlock{Text=(e.Found?"":"未检测到  ·  ")+e.detail,FontSize=12,Margin=new Thickness(0,3,0,0),Foreground=Ink("#62718A"),TextTrimming=TextTrimming.CharacterEllipsis});
- content.Children.Add(title);
- var cb=new CheckBox{Content=content,IsChecked=Chosen(e),IsEnabled=e.Found&&child==null&&!busy,ToolTip=e.Found?String.Join("\n",e.files):e.detail,Opacity=e.Found?1:0.65};
- System.Windows.Automation.AutomationProperties.SetName(cb,e.title);
- cb.Click+=delegate{p.selected.RemoveAll(x=>x==e.id);if(cb.IsChecked==true)p.selected.Add(e.id);notice=null;Safe(Save);if(cat==1)Render();else Paint();};
- row.Children.Add(cb);list.Children.Add(row);
+ var item=new AppRowViewModel(e,Chosen(e),child==null&&!busy,e.Found?Icon(e.files[0]):null,
+  value=>{
+   p.selected.RemoveAll(x=>x==e.id);
+   if(value)p.selected.Add(e.id);
+   notice=null;Safe(Save);
+   if(cat==1)w.Dispatcher.InvokeAsync(Render);else Paint();
+  },()=>{
+   p.custom.Remove(e.id);p.selected.RemoveAll(id=>id==e.id);apps.Remove(e);Safe(Save);Render();
+  });
+ if(Chosen(e))appStatus[e.id]=item;
+ viewModel.Rows.Add(item);
  }
- if(list.Children.Count==0)list.Children.Add(new TextBlock{Text="暂无匹配应用，可用右上方按钮添加。",HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,80,0,0),Foreground=Ink("#62718A")});
  }
 }

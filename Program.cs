@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -14,6 +14,7 @@ partial class Router {
  }
  static void Require(bool test,string reason){if(!test)throw new Exception(reason);}
  static void Test(){
+ RouteMonitorSelfTest.Run();
  var r=new Router(true);r.online=Probe(7890);r.Render();r.Preview("preview.png");
  r.options=true;r.Paint();r.Preview("settings.png");r.options=false;
  r.Box("port").Text="65536";
@@ -22,11 +23,11 @@ partial class Router {
  Require(!r.DirtyPort(),"port reset");
  r.p.selected.Clear();bool refused=false;try{r.Config();}catch{refused=true;}Require(refused,"empty selection");
  Require(!Valid(@"C:\Apps\*.exe")&&!Valid(@"\\host\share\tool.exe")&&!Valid(@"C:\Apps\..\x.exe"),"unsafe path");
- string path=Path.Combine(Environment.SystemDirectory,"notepad.exe");
+ string path=Path.Combine(Environment.SystemDirectory,"where.exe");
  if(File.Exists("shortcut-test.lnk"))Require(String.Equals(Resolve(Path.GetFullPath("shortcut-test.lnk")),path,StringComparison.OrdinalIgnoreCase),"shortcut");r.AddFiles(new[]{path,path});Require(r.p.custom.Count==1,"custom app");
  r.p.selected.Add(path);r.p.selected.Add(path);r.p.port=18790;Write("example-test.json",r.p);
  var copy=Read("example-test.json");Require(copy.port==18790&&copy.custom.Single()==path&&copy.selected.Single()==path,"profile");
- foreach(string body in new[]{"{}", "null", "{bad", json.Serialize(new Profile{port=65536}),json.Serialize(new Profile{custom=new System.Collections.Generic.List<string>{@"C:\malformed\*.exe"}})}){
+ foreach(string body in new[]{"{}", "null", "{bad", Codec.Serialize(new Profile{port=65536}),Codec.Serialize(new Profile{custom=new System.Collections.Generic.List<string>{@"C:\malformed\*.exe"}})}){
   File.WriteAllText("reject-test.json",body);bool rejected=false;
   try{Read("reject-test.json");}catch{rejected=true;}
   Require(rejected,"invalid import");
@@ -44,7 +45,7 @@ partial class Router {
  return app.Run(r.w);}
  bool first;using(var mutex=new Mutex(true,@"Local\AI_Router_Codex_Antigravity",out first)){
  if(!first){MessageBox.Show("已有助手正在运行。切换版本请先退出旧版，若已隐藏请双击托盘图标。","AI 分流助手");return 0;}
- var app=new Application();return app.Run(new Router(false).w);}
+ var app=new Application();return app.Run(new Router(false,args.Contains("--start")).w);}
  }catch(Exception ex){if(args.Length>0)File.WriteAllText("test-error.txt",ex.ToString());else MessageBox.Show(ex.Message,"AI 分流助手");return 1;}
  }
 }

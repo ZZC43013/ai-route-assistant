@@ -2,3 +2,6 @@ dist/
 *.zip
 *.log
 *.user
+bin/
+obj/
+artifacts/
